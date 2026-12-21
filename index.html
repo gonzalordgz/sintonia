@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sintonía · Tablero</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  body { padding: 24px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 34px; }
+  .lobby { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: start; }
+  .qr { background: #fff; padding: 14px; border-radius: 18px; line-height: 0; }
+  .qr img, .qr svg { width: 300px; height: 300px; }
+  .qr.mini img, .qr.mini svg { width: 120px; height: 120px; }
+  .code { font-size: 64px; font-weight: 900; letter-spacing: 10px; color: var(--accent); }
+  .players { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 20px; }
+  .chip { background: var(--bg2); padding: 8px 14px; border-radius: 99px; font-weight: 700; }
+  .chip small { color: var(--muted); font-weight: 500; }
+  .game { display: grid; grid-template-columns: 1fr auto; gap: 24px; }
+  .board { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; min-height: 200px; padding: 18px; border-radius: 18px; background: #0003; }
+  .board .card { width: 140px; min-height: 180px; }
+  .axis { display: flex; justify-content: space-between; color: var(--muted); font-weight: 700; margin: 8px 4px 0; }
+  .side { display: flex; flex-direction: column; gap: 14px; width: 260px; }
+  .url { font-family: ui-monospace, monospace; font-size: 15px; word-break: break-all; }
+  @media (max-width: 800px) { .lobby, .game { grid-template-columns: 1fr; } .side { width: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="brand"><span>Sintonía</span></h1>
+  <div class="row" id="status"></div>
+</header>
+<p id="net" class="err" style="display:none">Sin conexión con el servicio de salas. Comprueba internet y recarga la página.</p>
+<main id="app"><p class="muted">Creando sala…</p></main>
+
+<script src="themes.js"></script>
+<script src="game.js"></script>
+<script src="common.js"></script>
+<script>
+const SAVE_KEY = 'sintonia_host_room';
+let R = null;        // estado completo de la partida (solo vive en este navegador)
+let host = null;     // conexión PeerJS
+let joinUrl = '';
+let S = null;        // vista del tablero
+let lanBase = null;  // en local: dirección de la red para el QR
+
+function qrHTML(text) {
+  if (typeof qrcode === 'undefined') return '<p style="color:#333;line-height:1.3">Sin conexión a internet para generar el QR. Abre la dirección de abajo en el móvil.</p>';
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+}
+
+function act(type, extra = {}) {
+  try { Game.act(R, 'host', { type, ...extra }); changed(); }
+  catch (e) { alert(e); }
+}
+
+// Guardar, avisar a todos los móviles y repintar
+function changed() {
+  localStorage.setItem(SAVE_KEY, JSON.stringify(R));
+  if (host) for (const c of host.conns) if (c.open && c.pid) c.send({ type: 'state', state: Game.view(R, c.pid) });
+  S = Game.view(R, 'host');
+  render();
+}
+
+// Mensajes que llegan de los móviles
+function onMessage(conn, msg) {
+  if (msg.type === 'hello') {
+    if (!R.players.some((p) => p.id === msg.pid)) return { known: false };
+    conn.pid = msg.pid;
+    setTimeout(() => conn.send({ type: 'state', state: Game.view(R, conn.pid) }), 0);
+    return { known: true };
+  }
+  if (msg.type === 'join') {
+    conn.pid = Game.join(R, msg.pid, msg.name);
+    setTimeout(changed, 0);
+    return { pid: conn.pid };
+  }
+  if (msg.type === 'action') {
+    if (!conn.pid) throw 'Primero tienes que entrar en la sala';
+    Game.act(R, conn.pid, msg.action || {});
+    setTimeout(changed, 0);
+    return true;
+  }
+  throw 'Mensaje desconocido';
+}
+
+function openRoom() {
+  host = hostRoom(R.code, {
+    onReady: () => { setJoinUrl(); changed(); },
+    onTaken: () => { R = Game.newRoom(Game.randomCode()); openRoom(); }, // código ocupado: probar otro
+    onError: (err) => { console.warn(err); if (err.type === 'network' || err.type === 'server-error') showNet(true); },
+    onMessage,
+  });
+}
+
+function showNet(bad) {
+  $('#net').style.display = bad ? 'block' : 'none';
+}
+
+function setJoinUrl() {
+  history.replaceState(null, '', '?room=' + R.code);
+  const base = lanBase || location.href.replace(/[^/]*([?#].*)?$/, '');
+  joinUrl = `${base}play.html?room=${R.code}`;
+}
+
+function render() {
+  const s = S;
+  $('#status').innerHTML = s.phase === 'lobby' ? '' :
+    `<span class="chip">Nivel ${s.level}/${s.maxLevel}</span><span class="hearts">${hearts(s.lives)}</span>`;
+
+  if (s.phase === 'lobby') {
+    $('#app').innerHTML = `
+      <div class="lobby">
+        <div class="qr">${qrHTML(joinUrl)}</div>
+        <div>
+          <p class="muted">Escanead el código con el móvil o entrad en</p>
+          <p class="url">${esc(joinUrl)}</p>
+          <p class="muted" style="margin-top:18px">Código de sala</p>
+          <div class="code">${esc(s.code)}</div>
+          <h3 style="margin-top:20px">Jugadores (${s.players.length})</h3>
+          <div class="players">${s.players.map((p) => `<span class="chip">${esc(p.name)} <button class="small ghost" style="padding:0 6px;border:0" title="Quitar" onclick="act('kick',{id:'${p.id}'})">✕</button></span>`).join('') || '<span class="muted">Esperando a que entre alguien…</span>'}</div>
+          <div class="row">
+            <button onclick="act('start')" ${s.players.length < 2 ? 'disabled' : ''}>Empezar partida</button>
+            <button class="ghost" onclick="newGame()">Sala nueva</button>
+          </div>
+          <p class="muted" style="margin-top:18px;max-width:560px">
+            Cooperativo, de 2 a 10 jugadores. Cada uno recibe en su móvil un número secreto del 1 al 100.
+            Con el tema en pantalla, inventad una pista que represente vuestro número (¡sin decirlo!),
+            colocad las cartas en el tablero de menor a mayor y debatid hasta estar de acuerdo.
+            Luego se revelan de izquierda a derecha: cada carta fuera de orden cuesta una vida.
+            Superad los 3 niveles (1, 2 y 3 cartas por jugador) para ganar.
+          </p>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const allPlaced = s.board.length === s.total;
+  let banner = '';
+  if (s.phase === 'won') banner = `<div class="banner win">🎉 ¡Estáis en sintonía! Habéis ganado</div>`;
+  if (s.phase === 'lost') banner = `<div class="banner lose">Sin vidas… ¡otra vez será!</div>`;
+  if (s.phase === 'levelWon') banner = `<div class="banner win">Nivel ${s.level} superado</div>`;
+
+  let controls = '';
+  if (s.phase === 'playing') controls = `
+      <button onclick="act('reveal')" ${allPlaced ? '' : 'disabled'}>Revelar cartas</button>
+      <button class="ghost" onclick="act('theme')" ${s.board.length ? 'disabled' : ''}>Cambiar tema</button>`;
+  if (s.phase === 'revealing') controls = `<button onclick="act('reveal')">Revelar siguiente</button>`;
+  if (s.phase === 'levelWon') controls = `<button onclick="act('next')">Siguiente nivel →</button>`;
+  if (s.phase === 'won' || s.phase === 'lost') controls = `<button onclick="act('start')">Jugar otra vez</button>`;
+
+  let maxSoFar = 0;
+  const cards = s.board.map((c) => {
+    let cls = 'back';
+    if (c.n != null && (c.revealed || ['won', 'lost', 'levelWon'].includes(s.phase))) {
+      cls = c.revealed ? (c.wrong ? 'wrong' : 'ok') : '';
+    }
+    const showNum = c.revealed || ['won', 'lost', 'levelWon'].includes(s.phase);
+    return `<div class="card ${cls}">
+      <div class="who">${esc(c.name)}</div>
+      <div class="num">${showNum ? c.n : '?'}</div>
+      <div class="clue">“${esc(c.clue)}”</div>
+    </div>`;
+  }).join('');
+
+  $('#app').innerHTML = `
+    <div class="game">
+      <div>
+        ${themeHTML(s.theme)}
+        <div style="height:16px"></div>
+        ${banner}
+        <div class="axis"><span>← 1 · ${esc(s.theme?.lo)}</span><span>${esc(s.theme?.hi)} · 100 →</span></div>
+        <div class="board">${cards || '<p class="muted">Aquí aparecerán las cartas que coloquéis desde el móvil…</p>'}</div>
+        <p class="muted">Colocadas ${s.board.length} / ${s.total}</p>
+      </div>
+      <div class="side">
+        <div class="panel row">${controls}</div>
+        <div class="panel">
+          <h3>Jugadores</h3>
+          <div class="players" style="margin:10px 0 0">${s.players.map((p) => `<span class="chip">${esc(p.name)} <small>${p.placed}/${p.cards}</small></span>`).join('')}</div>
+        </div>
+        <div class="panel log">${s.log.map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+        <div class="panel row" style="justify-content:space-between">
+          <div class="qr mini">${qrHTML(joinUrl)}</div>
+          <div><div class="muted">Sala</div><div style="font-size:28px;font-weight:900;color:var(--accent)">${esc(s.code)}</div>
+          <button class="small ghost" style="margin-top:8px" onclick="if(confirm('¿Volver a la sala de espera?'))act('lobby')">Sala de espera</button></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+(async () => {
+  if (typeof Peer === 'undefined') {
+    $('#app').innerHTML = '<p class="err">No se pudo cargar la librería de conexión. Comprueba que este ordenador tiene internet y recarga.</p>';
+    return;
+  }
+  // En local (node server.js) el QR debe llevar la IP de la red, no "localhost"
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+    try { const i = await fetch('api/info').then((r) => r.json()); lanBase = `http://${i.ip}:${i.port}/`; } catch {}
+  }
+  // Recuperar la partida si se recarga la página
+  const wanted = new URLSearchParams(location.search).get('room');
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (saved && (!wanted || saved.code === wanted)) R = saved;
+  } catch {}
+  if (!R) R = Game.newRoom(Game.randomCode());
+  openRoom();
+})();
+
+function newGame() {
+  if (!confirm('¿Crear una sala nueva? Los jugadores tendrán que volver a escanear el QR.')) return;
+  localStorage.removeItem(SAVE_KEY);
+  location.href = location.pathname;
+}
+</script>
+</body>
+</html>

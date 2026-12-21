@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Sintonía · Jugador</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 14px; max-width: 560px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  section { margin-bottom: 16px; }
+  .hand { display: grid; gap: 12px; }
+  .hcard { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; }
+  .hcard .card { height: 120px; cursor: pointer; user-select: none; }
+  .hcard .card .num { font-size: 48px; }
+  .hcard .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .tag { font-size: 12px; font-weight: 700; color: var(--good); }
+  .blist { display: flex; flex-direction: column; gap: 6px; }
+  .bitem { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; background: var(--bg2); border-radius: 12px; padding: 10px; }
+  .bitem.mine { border: 2px dashed var(--accent); }
+  .bitem.ok { border: 2px solid var(--good); }
+  .bitem.wrong { border: 2px solid var(--bad); }
+  .bitem .pos { font-weight: 900; font-size: 20px; text-align: center; color: var(--muted); }
+  .bitem .pos.rev { color: var(--ink); }
+  .bitem .clue { font-weight: 700; }
+  .bitem .who { font-size: 12px; color: var(--muted); }
+  .bitem .arrows { display: flex; flex-direction: column; gap: 4px; }
+  .slot { width: 100%; background: #ffb34722; color: var(--accent); border: 2px dashed var(--accent); padding: 8px; font-size: 14px; }
+  .end { font-size: 12px; color: var(--muted); text-align: center; text-transform: uppercase; letter-spacing: 1px; }
+  .sticky { position: sticky; bottom: 0; padding: 10px 0; background: linear-gradient(transparent, var(--bg) 30%); }
+  .sticky button { width: 100%; padding: 16px; font-size: 18px; }
+  #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--bad); color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 700; display: none; z-index: 9; max-width: 90%; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" style="font-size:24px"><span>Sintonía</span></div>
+  <div class="row" id="status"></div>
+</header>
+<p id="conn" class="muted" style="text-align:center;display:none"></p>
+<main id="app"><p class="muted">Conectando con el tablero…</p></main>
+<div id="toast"></div>
+
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+const KEY = 'sintonia_pid_' + room;
+let pid = localStorage.getItem(KEY);
+let S = null;
+let link = null;
+let screen = '';             // 'join' | 'game' | ...
+let placing = null;          // número de carta que se está colocando
+const hidden = {};           // cartas ocultas en pantalla (para que no las vean)
+const drafts = {};           // pistas que se están escribiendo
+const saveTimers = {};
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), 2600);
+}
+
+async function act(type, extra = {}) {
+  try { await link.request({ type: 'action', action: { type, ...extra } }); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+
+function onClue(n, v) {
+  drafts[n] = v;
+  clearTimeout(saveTimers[n]);
+  saveTimers[n] = setTimeout(() => act('clue', { n, clue: v }), 500);
+}
+
+async function startPlace(n) {
+  const v = drafts[n] ?? S.me.hand.find((c) => c.n === n)?.clue ?? '';
+  if (!v.trim()) return toast('Escribe primero tu pista');
+  clearTimeout(saveTimers[n]);
+  if (!(await act('clue', { n, clue: v }))) return;
+  if (!S.board.some((c) => c.n !== n)) { await act('place', { n, index: 0 }); return; }
+  placing = n; render();
+  setTimeout(() => document.querySelector('.slot')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+}
+
+async function placeAt(i) {
+  const n = placing; placing = null;
+  render();
+  await act('place', { n, index: i });
+}
+
+function joinScreen(err = '') {
+  if (screen === 'join' && !err) return;   // no borrar lo que ya se ha escrito
+  screen = 'join';
+  const prev = $('#name')?.value || '';
+  $('#app').innerHTML = `
+    <section class="panel">
+      <h2>Entrar en la sala ${esc(room)}</h2>
+      <p class="muted">Escribe tu nombre para unirte a la partida.</p>
+      <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off" enterkeyhint="go" value="${esc(prev)}">
+      <p class="err">${esc(err)}</p>
+      <button id="go" style="width:100%">Entrar</button>
+    </section>`;
+  const go = async () => {
+    try {
+      const r = await link.request({ type: 'join', name: $('#name').value });
+      pid = r.pid; localStorage.setItem(KEY, pid);
+    } catch (e) { joinScreen(e.message); }
+  };
+  $('#go').onclick = go;
+  $('#name').onkeydown = (e) => e.key === 'Enter' && go();
+}
+
+// Actualiza un trozo de la pantalla solo si ha cambiado
+function put(id, html) {
+  const el = document.getElementById(id);
+  if (el && el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+
+function render() {
+  const s = S;
+  if (!s) return;
+  $('#status').innerHTML = s.phase === 'lobby' ? `<span class="muted">${esc(s.me?.name || '')}</span>` :
+    `<span class="muted">Nv ${s.level}/${s.maxLevel}</span><span class="hearts" style="font-size:18px">${hearts(s.lives)}</span>`;
+
+  if (!s.me) {
+    screen = 'gone';
+    $('#app').innerHTML = `<section class="panel"><p>Ya no estás en esta sala (la partida empezó sin ti o te sacaron).</p>
+      <button onclick="localStorage.removeItem(KEY);location.reload()">Volver a entrar</button></section>`;
+    return;
+  }
+
+  if (s.phase === 'lobby') {
+    screen = 'lobby';
+    $('#app').innerHTML = `
+      <section class="panel">
+        <h2>¡Hola, ${esc(s.me.name)}!</h2>
+        <p class="muted">Esperando jugadores… (${s.players.length})</p>
+        <div class="row">${s.players.map((p) => `<span style="background:var(--bg);padding:6px 12px;border-radius:99px">${esc(p.name)}</span>`).join('')}</div>
+      </section>
+      <div class="sticky"><button onclick="act('start')" ${s.players.length < 2 ? 'disabled' : ''}>Empezar partida</button></div>`;
+    return;
+  }
+
+  // Pantalla de juego: se monta una vez y luego se actualiza por partes,
+  // así el cuadro de texto donde escribes no se sustituye y el teclado no se cierra.
+  if (screen !== 'game') {
+    screen = 'game';
+    $('#app').innerHTML = `<section id="g-theme"></section><div id="g-banner"></div><section id="g-hand"></section>
+      <section id="g-board"></section><section id="g-log" class="log"></section><div id="g-sticky" class="sticky"></div>`;
+  }
+
+  const done = ['won', 'lost', 'levelWon'].includes(s.phase);
+  const locked = s.board.filter((c) => c.revealed).length;
+  const editable = s.phase === 'playing';
+
+  put('g-theme', themeHTML(s.theme));
+
+  let banner = '';
+  if (s.phase === 'won') banner = `<div class="banner win">🎉 ¡Habéis ganado!</div>`;
+  if (s.phase === 'lost') banner = `<div class="banner lose">Sin vidas…</div>`;
+  if (s.phase === 'levelWon') banner = `<div class="banner win">Nivel ${s.level} superado</div>`;
+  put('g-banner', banner);
+
+  // Mano (no se repinta mientras escribes)
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#g-hand');
+  if (!typing) {
+    const hand = s.me.hand.map((c) => {
+      const v = drafts[c.n] ?? c.clue;
+      const hid = hidden[c.n];
+      return `<div class="hcard">
+        <div class="card ${hid ? 'back' : ''}" onclick="hidden[${c.n}]=!hidden[${c.n}];render()">
+          <div class="who">${hid ? 'toca para ver' : 'tu número'}</div>
+          <div class="num">${hid ? '?' : c.n}</div>
+          <div class="who">${hid ? '' : 'toca para ocultar'}</div>
+        </div>
+        <div>
+          <input data-n="${c.n}" maxlength="60" placeholder="Tu pista para el tema…" autocomplete="off" enterkeyhint="done"
+            value="${esc(v)}" ${editable ? '' : 'disabled'} oninput="onClue(${c.n}, this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+          <div class="actions">
+            ${editable ? (c.placed
+              ? `<span class="tag">✓ En el tablero</span> <button class="small ghost" onclick="startPlace(${c.n})">Mover</button> <button class="small ghost" onclick="act('unplace',{n:${c.n}})">Quitar</button>`
+              : `<button class="small" onclick="startPlace(${c.n})">Colocar en el tablero</button>`) : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    put('g-hand', placing != null
+      ? `<p class="muted" style="text-align:center">Elige dónde va tu carta <b style="color:var(--accent)">${placing}</b></p>`
+      : `<h3 style="margin-bottom:8px">Tus cartas</h3><div class="hand">${hand}</div>
+         ${editable && !s.board.length ? `<button class="small ghost" style="margin-top:10px" onclick="act('theme')">Cambiar tema</button>` : ''}`);
+  }
+
+  // Tablero
+  let items = '';
+  const slot = (i) => (placing != null && i >= locked ? `<button class="slot" onclick="placeAt(${i})">⬇ Colocar aquí</button>` : '');
+  let idx = 0;
+  s.board.forEach((c, i) => {
+    if (placing === c.n && c.mine) return;
+    items += slot(idx++);
+    const showNum = c.revealed || done;
+    const cls = c.revealed ? (c.wrong ? 'wrong' : 'ok') : (c.mine ? 'mine' : '');
+    const canMove = editable && i >= locked && placing == null;
+    items += `<div class="bitem ${cls}">
+      <div class="pos ${showNum ? 'rev' : ''}">${showNum ? c.n : (c.mine ? `<span style="color:var(--accent);font-size:15px">${c.n}</span>` : '?')}</div>
+      <div><div class="clue">“${esc(c.clue)}”</div><div class="who">${esc(c.name)}${c.mine ? ' (tú)' : ''}</div></div>
+      <div class="arrows">${canMove ? `
+        <button class="small ghost" ${i <= locked ? 'disabled' : ''} onclick="act('move',{from:${i},to:${i - 1}})">▲</button>
+        <button class="small ghost" ${i >= s.board.length - 1 ? 'disabled' : ''} onclick="act('move',{from:${i},to:${i + 1}})">▼</button>` : ''}
+      </div>
+    </div>`;
+  });
+  items += slot(idx);
+  put('g-board', `<h3 style="margin-bottom:8px">Tablero</h3>
+    <div class="end">▲ 1 · ${esc(s.theme?.lo)}</div>
+    <div class="blist" style="margin:6px 0">${items || '<p class="muted">Todavía no hay cartas.</p>'}</div>
+    <div class="end">▼ 100 · ${esc(s.theme?.hi)}</div>`);
+
+  put('g-log', s.log.slice(-3).map((l) => `<div>${esc(l)}</div>`).join(''));
+
+  let main;
+  const allPlaced = s.board.length === s.total;
+  if (placing != null) main = `<button class="ghost" onclick="placing=null;render()">Cancelar</button>`;
+  else if (s.phase === 'playing') main = `<button onclick="act('reveal')" ${allPlaced ? '' : 'disabled'}>${allPlaced ? 'Estamos de acuerdo: ¡revelar!' : `Colocadas ${s.board.length}/${s.total}`}</button>`;
+  else if (s.phase === 'revealing') main = `<button onclick="act('reveal')">Revelar siguiente carta</button>`;
+  else if (s.phase === 'levelWon') main = `<button onclick="act('next')">Siguiente nivel →</button>`;
+  else main = `<button onclick="act('start')">Jugar otra vez</button>`;
+  put('g-sticky', main);
+}
+
+// Al terminar de escribir, guardar ya y repintar la mano
+document.addEventListener('focusout', (e) => {
+  const n = e.target?.dataset?.n;
+  if (n) {
+    clearTimeout(saveTimers[n]);
+    act('clue', { n: Number(n), clue: e.target.value });
+    setTimeout(render, 0);
+  }
+});
+
+let lastKey = '';
+function onState(s) {
+  // Al repartir de nuevo, olvidar borradores viejos
+  const key = s.level + ':' + (s.me?.hand || []).map((c) => c.n).join(',');
+  if (key !== lastKey) { for (const k in drafts) delete drafts[k]; lastKey = key; }
+  if (s.phase !== 'playing') placing = null;
+  S = s; render();
+}
+
+function setConn(text) { const c = $('#conn'); c.textContent = text; c.style.display = text ? 'block' : 'none'; }
+
+if (!room) $('#app').innerHTML = `<section class="panel"><p>Falta el código de sala. Escanea el QR de la pantalla.</p></section>`;
+else if (typeof Peer === 'undefined') $('#app').innerHTML = `<section class="panel"><p>No se pudo cargar la conexión. Comprueba que tienes internet y recarga.</p></section>`;
+else {
+  link = joinRoom(room, {
+    onState,
+    onStatus: setConn,
+    onNotFound: () => {
+      if (!S) $('#app').innerHTML = `<section class="panel"><h2>Buscando la sala ${esc(room)}…</h2>
+        <p class="muted">La pantalla del tablero tiene que estar abierta. Si no aparece, vuelve a escanear el QR.</p></section>`;
+      setConn('No se encuentra el tablero. Reintentando…');
+    },
+    onOpen: async () => {
+      // Al conectar (o reconectar), decir quién soy
+      if (pid) {
+        try { const r = await link.request({ type: 'hello', pid }); if (r.known) return; } catch {}
+        localStorage.removeItem(KEY); pid = null;
+      }
+      joinScreen();
+    },
+  });
+}
+</script>
+</body>
+</html>
