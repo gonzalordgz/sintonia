@@ -7,10 +7,10 @@ Juego cooperativo de pistas y números (de 2 a 10 jugadores) que se juega con el
 **https://gonzalordgz.github.io/sintonia/**
 
 1. Abre esa dirección en el ordenador o la tele: es el **tablero**, con el código QR.
-2. Cada jugador escanea el QR con el móvil y escribe su nombre (no hace falta estar en la misma WiFi).
+2. Cada jugador escanea el QR con el móvil (o abre el enlace que le pases) y escribe su nombre. Se puede entrar desde cualquier sitio: otra WiFi, datos móviles…
 3. Pulsad «Empezar partida».
 
-No hay servidor: la partida vive en el navegador del tablero y los móviles se conectan a él directamente (WebRTC con PeerJS). La pestaña del tablero tiene que seguir abierta durante la partida.
+No hay servidor propio: la partida vive en el navegador del tablero, y tablero y móviles se pasan los mensajes a través de un servidor público de mensajería (MQTT en `broker.emqx.io`). La pestaña del tablero tiene que seguir abierta durante la partida.
 
 ## Jugar en local (opcional)
 
@@ -19,7 +19,7 @@ cd ITO
 node server.js
 ```
 
-Abre http://localhost:3000. Si el móvil no abre la página, puede que el Firewall de Windows esté bloqueando Node: permite el acceso en "Redes privadas" cuando salga el aviso. Hace falta internet igualmente (para PeerJS).
+Abre http://localhost:3000. Si el móvil no abre la página, puede que el Firewall de Windows esté bloqueando Node: permite el acceso en "Redes privadas" cuando salga el aviso. Hace falta internet igualmente (para el servidor de mensajería).
 
 ## Reglas
 

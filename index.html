@@ -6,7 +6,7 @@
 <title>Sintonía · Tablero</title>
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <style>
   body { padding: 24px; }
   header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 16px; flex-wrap: wrap; }
@@ -43,7 +43,7 @@
 <script>
 const SAVE_KEY = 'sintonia_host_room';
 let R = null;        // estado completo de la partida (solo vive en este navegador)
-let host = null;     // conexión PeerJS
+let host = null;     // conexión con el servidor de mensajería
 let joinUrl = '';
 let S = null;        // vista del tablero
 let lanBase = null;  // en local: dirección de la red para el QR
@@ -91,7 +91,7 @@ function onMessage(conn, msg) {
 
 function openRoom() {
   host = hostRoom(R.code, {
-    onReady: () => { setJoinUrl(); changed(); },
+    onReady: () => { showNet(false); setJoinUrl(); changed(); },
     onTaken: () => { R = Game.newRoom(Game.randomCode()); openRoom(); }, // código ocupado: probar otro
     onError: (err) => { console.warn(err); if (err.type === 'network' || err.type === 'server-error') showNet(true); },
     onMessage,
@@ -195,7 +195,7 @@ function render() {
 }
 
 (async () => {
-  if (typeof Peer === 'undefined') {
+  if (typeof mqtt === 'undefined') {
     $('#app').innerHTML = '<p class="err">No se pudo cargar la librería de conexión. Comprueba que este ordenador tiene internet y recarga.</p>';
     return;
   }

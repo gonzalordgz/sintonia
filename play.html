@@ -42,7 +42,7 @@
 <div id="toast"></div>
 
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <script src="version.js"></script>
 <script src="common.js"></script>
 <script>
@@ -269,7 +269,7 @@ function onState(s) {
 function setConn(text) { const c = $('#conn'); c.textContent = text; c.style.display = text ? 'block' : 'none'; }
 
 if (!room) $('#app').innerHTML = `<section class="panel"><p>Falta el código de sala. Escanea el QR de la pantalla.</p></section>`;
-else if (typeof Peer === 'undefined') $('#app').innerHTML = `<section class="panel"><p>No se pudo cargar la conexión. Comprueba que tienes internet y recarga.</p></section>`;
+else if (typeof mqtt === 'undefined') $('#app').innerHTML = `<section class="panel"><p>No se pudo cargar la conexión. Comprueba que tienes internet y recarga.</p></section>`;
 else {
   link = joinRoom(room, {
     onState,

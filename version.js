@@ -1,2 +1,2 @@
 // Lo genera tools/pre-commit en cada commit: no editar a mano
-const VERSION = { n: 5, date: '2026-12-21 10:41' };
+const VERSION = { n: 6, date: '2026-12-21 10:57' };
