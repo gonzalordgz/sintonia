@@ -63,3 +63,10 @@ h1, h2, h3 { margin: 0; }
 .banner { text-align: center; font-size: 28px; font-weight: 900; padding: 12px; border-radius: 14px; }
 .banner.win { background: #4cd6a033; color: var(--good); }
 .banner.lose { background: #ff5d7333; color: var(--bad); }
+
+/* Versión */
+.ver { font-size: 12px; font-weight: 700; color: var(--muted); background: #0003; padding: 3px 9px; border-radius: 99px; white-space: nowrap; margin-right: auto; margin-left: 10px; }
+.ver.ok { color: var(--good); }
+.ver.new { color: var(--ink); background: #ffb34733; }
+.ver.new a { color: var(--accent); }
+.ver.wait { color: var(--accent); }

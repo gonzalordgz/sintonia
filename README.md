@@ -31,3 +31,13 @@ Abre http://localhost:3000. Si el móvil no abre la página, puede que el Firewa
 - Nivel 1: 1 carta por jugador; nivel 2: 2 cartas; nivel 3: 3 cartas. Superad el nivel 3 para ganar.
 
 Los temas están en `themes.js`; puedes añadir los tuyos.
+
+## Versión
+
+Arriba, junto al título, se ve la versión cargada: **v5 ✓** si es la última subida, **publicando…** si GitHub aún la está desplegando (1-2 minutos), o un enlace para **recargar** si ya está publicada una más nueva.
+
+El número lo pone `tools/pre-commit` en `version.js` en cada commit. En una copia nueva del repositorio, instálalo con:
+
+```
+cp tools/pre-commit .git/hooks/pre-commit
+```

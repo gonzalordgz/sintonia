@@ -1,0 +1,6 @@
+#!/bin/sh
+# Antes de cada commit, numera la versión en version.js (la muestra la página).
+n=$(( $(git rev-list --count HEAD 2>/dev/null || echo 0) + 1 ))
+d=$(date '+%Y-%m-%d %H:%M')
+printf "// Lo genera tools/pre-commit en cada commit: no editar a mano\nconst VERSION = { n: %s, date: '%s' };\n" "$n" "$d" > version.js
+git add version.js

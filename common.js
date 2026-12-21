@@ -90,6 +90,41 @@ function joinRoom(room, { onOpen, onState, onStatus, onNotFound }) {
   };
 }
 
+// ---------- Versión ----------
+// Muestra la versión cargada y la compara con la última subida a GitHub:
+//   ✓ al día  ·  hay una nueva: recarga  ·  se está publicando: espera
+const REPO = 'gonzalordgz/sintonia';
+const verNum = (txt) => Number((/n:\s*(\d+)/.exec(txt || '') || [])[1]) || 0;
+
+function versionBadge() {
+  if (typeof VERSION === 'undefined') return;
+  const el = document.createElement('div');
+  el.id = 'ver';
+  el.className = 'ver';
+  document.querySelector('header .brand')?.after(el);
+  const show = (cls, html, title) => { el.className = 'ver ' + cls; el.innerHTML = html; el.title = title || ''; };
+  show('', `v${VERSION.n}`, `Versión ${VERSION.n} · ${VERSION.date}`);
+  if (['localhost', '127.0.0.1'].includes(location.hostname) || location.protocol === 'file:') return;
+
+  const check = async () => {
+    try {
+      const [repo, site] = await Promise.all([
+        fetch(`https://api.github.com/repos/${REPO}/contents/version.js?ref=main`, { headers: { Accept: 'application/vnd.github.raw' }, cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')),
+        fetch(`version.js?t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.text()),
+      ]);
+      const latest = verNum(repo), live = verNum(site), mine = VERSION.n;
+      if (!latest) return; // sin respuesta de GitHub (límite de consultas): solo mostrar la versión
+      if (mine >= latest) show('ok', `v${mine} ✓`, `Tienes la última versión (${VERSION.date})`);
+      else if (live >= latest) show('new', `v${mine} → v${latest}: <a href="#" onclick="location.reload();return false">recargar</a>`, 'Ya está publicada una versión nueva');
+      else show('wait', `v${mine} · publicando v${latest}…`, 'GitHub está publicando la versión nueva; tarda 1-2 minutos');
+      if (mine < latest) setTimeout(check, 20000);
+    } catch {}
+  };
+  check();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}
+document.addEventListener('DOMContentLoaded', versionBadge);
+
 // ---------- Dibujo ----------
 function themeHTML(th) {
   if (!th) return '';
