@@ -89,27 +89,45 @@ async function placeAt(i) {
   await act('place', { n, index: i });
 }
 
+// Pantalla para escribir el nombre. Se pinta una sola vez: los avisos solo cambian
+// el texto de error y el botón, así nunca se pierde lo escrito ni se cierra el teclado.
+let wantJoin = false;   // pulsó «Entrar» pero aún no hay conexión: entrar al conectar
+let joining = false;
+
 function joinScreen(err = '') {
-  if (screen === 'join' && !err) return;   // no borrar lo que ya se ha escrito
-  screen = 'join';
-  const prev = $('#name')?.value || '';
-  $('#app').innerHTML = `
-    <section class="panel">
-      <h2>Entrar en la sala ${esc(room)}</h2>
-      <p class="muted">Escribe tu nombre para unirte a la partida.</p>
-      <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off" enterkeyhint="go" value="${esc(prev)}">
-      <p class="err">${esc(err)}</p>
-      <button id="go" style="width:100%">Entrar</button>
-    </section>`;
-  const go = async () => {
-    if (!link || !link.connected()) return joinScreen('Aún conectando con el tablero… espera un momento y vuelve a pulsar «Entrar».');
-    try {
-      const r = await link.request({ type: 'join', name: $('#name').value });
-      pid = r.pid; localStorage.setItem(KEY, pid);
-    } catch (e) { joinScreen(e.message); }
-  };
-  $('#go').onclick = go;
-  $('#name').onkeydown = (e) => e.key === 'Enter' && go();
+  if (screen !== 'join') {
+    screen = 'join';
+    $('#app').innerHTML = `
+      <section class="panel">
+        <h2>Entrar en la sala ${esc(room)}</h2>
+        <p class="muted">Escribe tu nombre para unirte a la partida.</p>
+        <form id="joinForm" autocomplete="off">
+          <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off" enterkeyhint="go">
+          <p class="err" id="joinErr"></p>
+          <button id="go" type="submit" style="width:100%">Entrar</button>
+        </form>
+      </section>`;
+    $('#joinForm').addEventListener('submit', (e) => { e.preventDefault(); tryJoin(true); });
+  }
+  $('#joinErr').textContent = err;
+  $('#go').textContent = wantJoin || joining ? 'Entrando…' : 'Entrar';
+}
+
+async function tryJoin(fromButton) {
+  if (screen !== 'join' || joining) return;
+  const name = $('#name').value.trim();
+  if (fromButton && !name) return joinScreen('Pon tu nombre');
+  if (!fromButton && !wantJoin) return;
+  if (!link || !link.connected()) {
+    wantJoin = true;
+    return joinScreen('Conectando con el tablero… entrarás en cuanto conecte.');
+  }
+  wantJoin = false; joining = true; joinScreen('');
+  try {
+    const r = await link.request({ type: 'join', name });
+    pid = r.pid; localStorage.setItem(KEY, pid);
+    joining = false;
+  } catch (e) { joining = false; joinScreen(e.message); }
 }
 
 // Actualiza un trozo de la pantalla solo si ha cambiado
@@ -269,6 +287,7 @@ else {
         localStorage.removeItem(KEY); pid = null;
       }
       joinScreen();
+      tryJoin(false);   // si ya había pulsado «Entrar», entrar ahora
     },
   });
   // Mostrar ya el cuadro del nombre: se puede escribir mientras se conecta
