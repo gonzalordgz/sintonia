@@ -1,6 +1,6 @@
 // Servidor local opcional para "Sintonía".
 // El juego funciona sin servidor (GitHub Pages): la partida vive en el navegador del tablero
-// y los móviles se conectan a él con WebRTC (PeerJS). Este archivo solo sirve las páginas
+// y los móviles le hablan por un servidor público de mensajería (MQTT). Este archivo solo sirve las páginas
 // en local y le dice al tablero la IP de la red para que el QR funcione desde los móviles.
 //   node server.js  ->  http://localhost:3000
 const http = require('http');
