@@ -34,7 +34,7 @@ function hostRoom(code, { onReady, onTaken, onMessage, onError }) {
 
 // Móvil: se conecta a la sala y mantiene la conexión
 function joinRoom(room, { onOpen, onState, onStatus, onNotFound }) {
-  let peer, conn, reqId = 0, retry;
+  let peer, conn, reqId = 0, retry, openTimer, fails = 0;
   const pending = new Map();
 
   const dial = () => {
@@ -42,17 +42,24 @@ function joinRoom(room, { onOpen, onState, onStatus, onNotFound }) {
     if (!peer || peer.destroyed) return start();
     if (peer.disconnected) { peer.reconnect(); return; }
     if (conn && conn.open) return;
-    onStatus && onStatus('Conectando con el tablero…');
-    conn = peer.connect(PEER_PREFIX + room, { reliable: true });
-    conn.on('open', () => { onStatus && onStatus(''); onOpen && onOpen(); });
-    conn.on('data', (msg) => {
+    if (conn) { const old = conn; conn = null; old.removeAllListeners(); old.close(); }
+    onStatus && onStatus(fails >= 2
+      ? 'No consigo conectar con el tablero. Si usas datos móviles, prueba conectándote a la WiFi.'
+      : 'Conectando con el tablero…');
+    const c = peer.connect(PEER_PREFIX + room, { reliable: true });
+    conn = c;
+    // Si la conexión se queda colgada (redes que bloquean WebRTC), reintentar
+    clearTimeout(openTimer);
+    openTimer = setTimeout(() => { if (conn === c && !c.open) { fails++; dial(); } }, 12000);
+    c.on('open', () => { clearTimeout(openTimer); fails = 0; onStatus && onStatus(''); onOpen && onOpen(); });
+    c.on('data', (msg) => {
       if (msg.type === 'state') onState(msg.state);
       if (msg.type === 'reply' && pending.has(msg.reqId)) {
         const p = pending.get(msg.reqId); pending.delete(msg.reqId);
         msg.ok ? p.resolve(msg.data) : p.reject(new Error(msg.data));
       }
     });
-    conn.on('close', () => { onStatus && onStatus('Conexión perdida. Reconectando…'); retry = setTimeout(dial, 1500); });
+    c.on('close', () => { if (conn !== c) return; onStatus && onStatus('Conexión perdida. Reconectando…'); retry = setTimeout(dial, 1500); });
   };
 
   const start = () => {
@@ -70,6 +77,7 @@ function joinRoom(room, { onOpen, onState, onStatus, onNotFound }) {
   start();
 
   return {
+    connected: () => !!(conn && conn.open),
     request(msg) {
       return new Promise((resolve, reject) => {
         if (!conn || !conn.open) return reject(new Error('Sin conexión con el tablero'));

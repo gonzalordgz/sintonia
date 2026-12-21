@@ -101,6 +101,7 @@ function joinScreen(err = '') {
       <button id="go" style="width:100%">Entrar</button>
     </section>`;
   const go = async () => {
+    if (!link || !link.connected()) return joinScreen('Aún conectando con el tablero… espera un momento y vuelve a pulsar «Entrar».');
     try {
       const r = await link.request({ type: 'join', name: $('#name').value });
       pid = r.pid; localStorage.setItem(KEY, pid);
@@ -255,7 +256,8 @@ else {
     onState,
     onStatus: setConn,
     onNotFound: () => {
-      if (!S) $('#app').innerHTML = `<section class="panel"><h2>Buscando la sala ${esc(room)}…</h2>
+      // Si ya se ve la pantalla para escribir el nombre, no quitarla
+      if (!S && screen !== 'join') $('#app').innerHTML = `<section class="panel"><h2>Buscando la sala ${esc(room)}…</h2>
         <p class="muted">La pantalla del tablero tiene que estar abierta. Si no aparece, vuelve a escanear el QR.</p></section>`;
       setConn('No se encuentra el tablero. Reintentando…');
     },
@@ -268,6 +270,8 @@ else {
       joinScreen();
     },
   });
+  // Mostrar ya el cuadro del nombre: se puede escribir mientras se conecta
+  if (!pid) joinScreen();
 }
 </script>
 </body>

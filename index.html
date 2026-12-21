@@ -208,7 +208,7 @@ function render() {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (saved && (!wanted || saved.code === wanted)) R = saved;
   } catch {}
-  if (!R) R = Game.newRoom(Game.randomCode());
+  if (!R) R = Game.newRoom(/^[A-Z]{4}$/.test(wanted || '') ? wanted : Game.randomCode());
   openRoom();
 })();
 
